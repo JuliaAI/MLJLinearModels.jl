@@ -170,8 +170,9 @@ function fg!(glr::GLR{<:MultinomialLoss,<:L2R}, X, y, scratch)
             end
             ∑ΛM = sum(ΛM, dims=1)
             ∑Q  = sum(Q, dims=1)
-            R   = ΛM
-            R .-= Q
+            # Keep probabilities in nc3 for Hessian-vector products.
+            R   = Q
+            R  .= ΛM .- Q
             G   = scratch.pc
             if glr.fit_intercept
                 mul!(view(G, 1:p, :), X', R)
@@ -211,31 +212,53 @@ function Hv!(glr::GLR{<:MultinomialLoss,<:L2R}, X, y, scratch)
     n, p = size(X)
     λ = get_penalty_scale(glr, n)
     c = getc(glr, y)
-    # NOTE:
-    # * ideally P and Q should be recuperated from gradient computations (fghv!)
-    # * assumption that c is small so that storing matrices of size n * c is
-    # not too bad; if c is large and allocations should be minimized, all these
-    # computations can be done per class with views over (c-1)p+1:cp; it will
-    # allocate less but is likely slower; maybe in the future we could have a
-    # keyword indicating which one the user wants to use.
-    (Hv, θ, v) -> begin
-        P  = apply_X(X, θ, c)     # P_ik = <x_i, θ_k> // dims n * c; O(npc)
-        Q  = apply_X(X, v, c)     # Q_ik = <x_i, v_k>    // dims n * c; O(npc)
-        M  = exp.(P)              # M_ik = exp<x_i, w_k> // dims n * c;
-        MQ = M .* Q               #                      // dims n * c; O(nc)
-        ρ  = 1 ./ sum(M, dims=2)  # ρ_i = 1/Z_i = 1/∑_k exp<x_i, w_k>
-        κ  = sum(MQ, dims=2)      # κ_i  = ∑_k exp<x_i, w_k><x_i, v_k>
-        γ  = κ .* ρ.^2            # γ_i  = κ_i / Z_i^2
-        # computation of Hv
-        U      = (ρ .* MQ) .- (γ .* M)                  # // dims n * c; O(nc)
-        Hv_mat = X' * U                                 # // dims n * c; O(npc)
-        if glr.fit_intercept
-            Hv .= reshape(vcat(Hv_mat, sum(U, dims=1)), (p+1)*c)
-        else
-            Hv .= reshape(Hv_mat, p * c)
+    function hv!(Hv, θ, v; reuse_probs=false)
+        probs = scratch.nc3
+        if !reuse_probs
+            M = scratch.nc2
+            apply_X!(M, X, θ, c, scratch)
+            M .= exp.(M)
+            probs .= M ./ sum!(scratch.n, M)
         end
-        Hv .+= λ .* v
+
+        # The directional derivative of softmax is probs .* (Q .- E[Q]).
+        Q, U = scratch.nc4, scratch.nc
+        apply_X!(Q, X, v, c, scratch)
+        U .= probs .* Q
+        μ = sum!(scratch.n, U)
+        U .= probs .* (Q .- μ)
+        G = scratch.pc
+        if glr.fit_intercept
+            mul!(view(G, 1:p, :), X', U)
+            sum!(view(G, p+1:p+1, :), U)
+        else
+            mul!(G, X', U)
+        end
+        Hv .= vec(G) .+ λ .* v
         glr.fit_intercept && (glr.penalize_intercept || (Hv[end] -= λ * v[end]))
+    end
+end
+
+function fghvp!(glr::GLR{<:MultinomialLoss,<:L2R}, X, y, scratch)
+    fg = fg!(glr, X, y, scratch)
+    hv = Hv!(glr, X, y, scratch)
+    # Krylov may request several products at the same point, mutate θ in place,
+    # or evaluate only the loss at a trial point before rejecting it.
+    last_θ = similar(vec(scratch.pc))
+    valid = Ref(false)
+    function evaluate!(f, g, Hv, θ, v)
+        value = if f !== nothing || g !== nothing
+            fg(f, g, θ)
+        end
+        if Hv !== nothing
+            reuse = g !== nothing || (valid[] && θ == last_θ)
+            hv(Hv, θ, v; reuse_probs=reuse)
+        end
+        if g !== nothing || Hv !== nothing
+            copyto!(last_θ, θ)
+            valid[] = true
+        end
+        return value
     end
 end
 
