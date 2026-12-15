@@ -209,6 +209,38 @@ end
     hv!(Hv, θ, v)
     @test Hv ≈ Hv_sk
 
+    @testset "shared multinomial objective and Hessian products" begin
+        products = Ref(0)
+        function counted_product(z)
+            products[] += 1
+            return X * z
+        end
+        A = R.LinearMap(counted_product, z -> X' * z, n, p; ismutating=false)
+        fun = R.fghvp!(mnr, A, y, R.scratch(n, p, c))
+        x = copy(θ)
+        @test fun(0.0, g, nothing, x, nothing) ≈ f
+        @test g ≈ g_sk
+        @test products[] == c  # one X * θ per class
+        fun(nothing, nothing, Hv, x, v)
+        @test Hv ≈ Hv_sk
+        @test products[] == 2c  # only X * v
+
+        # A rejected trial step must not invalidate the current probabilities.
+        fun(0.0, nothing, nothing, 2 .* x, nothing)
+        fun(nothing, nothing, Hv, x, -v)
+        @test Hv ≈ -Hv_sk
+        @test products[] == 4c
+
+        # The solver can change a point in place or ask for a product first.
+        fill!(x, 0.0)
+        fun(nothing, nothing, Hv, x, v)
+        Q = X * reshape(v, p, c)
+        @test Hv ≈ vec(X' * (Q .- sum(Q, dims=2) ./ c)) ./ c
+        @test fun(0.0, g, Hv, θ, v) ≈ f
+        @test g ≈ g_sk
+        @test Hv ≈ Hv_sk
+    end
+
     # -- with intercept
     θ1 = [0.17905, 1.91598, 1.30329, -1.03438, -1.26994, -0.38288, -0.96238, -0.47912, 0.70813]
     g_sk1 = [0.26979349788581053, 1.5036100824512861, 0.7042460191768531, 0.7282930655963799,
