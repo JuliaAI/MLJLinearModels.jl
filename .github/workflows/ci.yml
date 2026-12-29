@@ -26,16 +26,6 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
-      - name: Set up python
-        id: setup-python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-          cache: 'pip' # Automatically caches installed packages for faster subsequent runs
-      - name: Install scikit-learn, python library
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
       - name: Setup Julia
         uses: julia-actions/setup-julia@v3
         with:
@@ -53,9 +43,6 @@ jobs:
             ${{ runner.os }}-
       - name: Build Julia package deps
         uses: julia-actions/julia-buildpkg@v1
-      - name: Add location of python to GH env
-        run: |
-          echo "PYTHON=${{ steps.setup-python.outputs.python-path }}" >> $GITHUB_ENV
       - name: Run tests
         uses: julia-actions/julia-runtest@v1
         env:
