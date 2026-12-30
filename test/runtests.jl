@@ -1,28 +1,16 @@
 # # LOGIC AND MESSAGING FOR HANDLING COMPARISONS WITH R AND PYTHON
 
-# tests and benchmarks requiring the R and python models are suppressed when
-# `DO_COMPARISONS == false`.
+# tests and benchmarks comparing with R and python models are suppressed when
+# `DO_COMPARISONS == false`. These models are not run here: their results are read from
+# TOML files, which the `*_r.jl` and `*_py.jl` scripts next to the tests regenerate.
 
 const DO_COMPARISONS = get(ENV, "DO_COMPARISONS", "false") == "true"
 
 if DO_COMPARISONS
-    python  = get(ENV, "PYTHON", "<unset>")
     @info """
 
-          Running comparisons with python models.
+          Running comparisons with R and python models.
           Run `ENV["DO_COMPARISONS"] = "false"` to suppress these.
-
-          These comparisons may fail unless ENV["PYTHON"] points a python installation
-          that includes the sklearn library (currently set to $python).
-
-          You may need to explicitly rebuild PyCall after changing the environment.
-
-          Attention maintainers of MLJLinearModels:
-
-          It can happen, in GitHub CI, that julia-actions/cache will remember a PyCall
-          build bound to the wrong path, despite a correct value of PYTHON being set. In
-          that case you may need to explicitly build PyCall just before the
-          `julia-actions/runtest action.
 
           """
 else @info """
@@ -32,15 +20,6 @@ else @info """
 
            """
 end
-
-SKLEARN_LM = nothing
-PY_RND     = nothing
-if DO_COMPARISONS
-    using PyCall
-    SKLEARN_LM = pyimport("sklearn.linear_model")
-    PY_RND     = pyimport("random")
-end
-
 
 # # TESTS
 
