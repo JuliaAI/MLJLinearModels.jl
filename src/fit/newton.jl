@@ -88,9 +88,7 @@ function _fit(glr::GLR{<:MultinomialLoss,<:L2R}, solver::NewtonCG,
               X, y, scratch)
     _,p,c = npc(scratch)
     θ₀    = zeros(p * c)
-    _fg!  = fg!(glr, X, y, scratch)
-    _Hv!  = Hv!(glr, X, y, scratch)
-    opt   = NLSolversBase.only_fg_and_hvp!(_fg!, _Hv!)
+    opt   = NLSolversBase.only_fghvp!(fghvp!(glr, X, y, scratch))
     res   = Optim.optimize(opt, θ₀, Optim.KrylovTrustRegion(; solver.newtoncg_options...),
                            solver.optim_options)
     return Optim.minimizer(res)
